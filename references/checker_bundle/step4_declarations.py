@@ -122,18 +122,85 @@ def study_type(sections):
 
 
 # ---------------------------------------------------------------------------
+# Building blocks
+# ---------------------------------------------------------------------------
+# Statements are found by combining small word groups ("a person word near an agreement word")
+# instead of listing whole phrases, so one rule covers many ways of writing the same statement.
+
+def near(pattern_a, pattern_b, sentence, window=10):
+    """True if a match of pattern_a and a match of pattern_b are within `window` words of each other."""
+    def positions(pattern):
+        return [len(sentence[:m.start()].split()) for m in re.finditer(pattern, sentence, re.IGNORECASE)]
+    a, b = positions(pattern_a), positions(pattern_b)
+    return any(abs(i - j) <= window for i in a for j in b)
+
+
+def sentences_where(test, text):
+    """Return the sentences for which test(sentence) is True."""
+    return " ".join(s for s in split_sentences(text) if test(s))
+
+
+CONSENT_WORD = r"\bconsent|\bassent"
+PERSON = (r"\b(?:participants?|patients?|subjects?|respondents?|volunteers?|individuals|parents?|guardians?|"
+          r"caregivers?|next of kin|relatives|legal(?:ly authori[sz]ed)? representatives?|children|women|men|"
+          r"mothers|students|interviewees|donors|families|all)\b")
+AGREE = r"\b(?:agree\w*|agreement|permission|approv\w*|accept\w*|willing\w*)"
+# what the agreement was for: taking part, being interviewed, a form... ("agreed with the statement" is not consent)
+PARTICIPATE = (r"participat|take part|taking part|\benrol|\binterview|be included|inclusion in|on (?:their|his|her) behalf|"
+               r"\bform\b|recorded|to join|the study\b")
+
+
+def is_consent_sentence(s):
+    """'Written informed consent was obtained', but also 'All patients signed an agreement form before
+    taking part' and 'Participants provided oral approval to be interviewed'."""
+    if has(CONSENT_WORD, s):
+        return True
+    return (near(PERSON, AGREE, s) and has(PARTICIPATE, s)
+            and not has(r"\bagree\w*\s+with\b|\bagreement\s+(?:with|between)\b", s)
+            and not has(COMMITTEE, s))
+
+
+WRITTEN = r"\bwritten\b|in writing|\bsigned\b|signature|\bform\b|thumb ?(?:print|impression)"
+VERBAL = r"\bverbal(?:ly)?\b|\boral(?:ly)?\b|audio[- ]?recorded|telephon"
+WAIVED = r"waive|not required|exempt"
+GUARDIAN = (r"parent|guardian|legally authori[sz]ed|legal representative|next of kin|caregiver|"
+            r"on (?:their|his|her) behalf")
+# "Consent was not obtained", "without informed consent", "did not obtain written consent"
+NOT_OBTAINED = (r"\b(?:consent|assent)\w*\s+(?:was|were|had|has|have)\s+not\s+(?:been\s+)?"
+                r"(?:obtained|sought|taken|collected|received|possible)"
+                r"|\b(?:without|no)\s+(?:(?:prior|written|verbal|oral|informed)\s+)*(?:consent|assent)\b"
+                r"|\bdid\s+not\s+(?:obtain|seek|take|collect)\s+(?:\w+\s+){0,2}(?:consent|assent)")
+
+COI_WORDS = (r"conflicts? of interests?|competing (?:financial )?interests?|declare[sd]? no|nothing to (?:disclose|declare)|"
+             r"financial or (?:non-financial|personal) (?:interests|relationships)|"
+             r"no (?:relevant )?financial (?:interests|relationships|disclosures)|\bdisclosures?\s*:|"
+             r"(?:honorari|speaker'?s? fees|consult(?:ing|ancy) fees|advisory board)")
+FUND_WORD = (r"\bfund(?:ing|ed|s)?\b|\bgrants?\b|financial(?:ly)? support|\bsponsor|supported by|"
+             r"received no specific|self[- ]funded")
+# a sign the funding words describe this work, not a topic ("Funding constraints in rural clinics...")
+FUND_CONTEXT = (r"council|foundation|ministry|department|trust|agency|institut|universit|\baward|"
+                r"grant (?:no|number|id)|no specific|did not receive|received no|not receive|self[- ]funded|"
+                r"\b(?:this|the|our|present)\s+(?:work|study|research|project|article|manuscript|paper)\b|"
+                r"\bauthors?\b|(?:supported|funded|sponsored) by")
+THANK_WORDS = (r"acknowledg|\b(?:we|authors?)\s+(?:\w+\s+){0,3}(?:thank|grateful|indebted)|"
+               r"\b(?:grateful|indebted|gratitude)\s+to\b|\bthanks\s+(?:are\s+)?(?:due|go|extended)\b")
+
+
+def is_funding_sentence(s):
+    return has(FUND_WORD, s) and has(FUND_CONTEXT, s)
+
+
+# ---------------------------------------------------------------------------
 # Declarations
 # ---------------------------------------------------------------------------
-# Each declaration: (name, heading name from step 1, words that show it is present in the text, rule ID)
+# Each declaration: (name, heading name from step 1, how to tell it is present in the text, rule ID).
+# "How to tell" is a regex, or a function that tests one sentence at a time.
 DECLARATIONS = [
-    ("Conflict of interest", "Conflict of interest",
-     r"conflicts? of interest|competing interests?|declare[sd]? no|nothing to disclose", "coi_statement"),
-    ("Funding", "Funding",
-     r"\bfund(ing|ed)\b|\bgrant\b|financial support|received no specific", "funding_statement"),
+    ("Conflict of interest", "Conflict of interest", COI_WORDS, "coi_statement"),
+    ("Funding", "Funding", is_funding_sentence, "funding_statement"),
     ("Author contributions", "Author contributions",
      r"author(s'|s)? contributions?|contributed to|CRediT|conceptuali[sz]ation", "author_contributions"),
-    ("Acknowledgements", "Acknowledgements",
-     r"acknowledg", "acknowledgements"),
+    ("Acknowledgements", "Acknowledgements", THANK_WORDS, "acknowledgements"),
     ("Data availability", "Data availability",
      r"data availab|available from the corresponding author|available on (reasonable )?request|deposited in", "data_availability"),
 ]
@@ -161,7 +228,8 @@ def check_declarations(sections):
 
     # --- Simple present/absent declarations
     for name, heading, words, rule in DECLARATIONS:
-        if heading not in headings and not has(words, body):
+        found = sentences_where(words, body) if callable(words) else has(words, body)
+        if heading not in headings and not found:
             issues.append(("Declarations", name, "Missing", f"No {name.lower()} statement found", rule))
 
     if article_type(sections) in NO_PARTICIPANTS:
@@ -194,14 +262,17 @@ def check_declarations(sections):
                            "No approval date found in the ethics statement", "ethics_date"))
 
     # --- Consent (only expected for human studies)
-    consent_text = sentences_with(r"consent", body)
+    consent_text = sentences_where(is_consent_sentence, body)
     if human and not consent_text:
         issues.append(("Declarations", "Consent", "Missing", "No consent statement found", "consent"))
     elif consent_text:
-        written = has(r"written", consent_text)
-        verbal = has(r"verbal|oral", consent_text)
-        waived = has(r"waive|not required|exempt", consent_text)
-        if waived and (written or verbal):
+        written = has(WRITTEN, consent_text)
+        verbal = has(VERBAL, consent_text)
+        waived = has(WAIVED, consent_text)
+        if has(NOT_OBTAINED, consent_text) and not waived:
+            issues.append(("Declarations", "Consent", "Concern",
+                           "Consent statement says consent was not obtained, and no waiver is mentioned", "consent"))
+        elif waived and (written or verbal):
             issues.append(("Declarations", "Consent", "Concern",
                            "Consent statement is contradictory (mentions both consent and a waiver)", "consent"))
         elif waived and not has(COMMITTEE, consent_text):
@@ -215,7 +286,7 @@ def check_declarations(sections):
                            "Only verbal consent mentioned", "verbal_consent"))
 
     # --- Minors
-    if has(MINOR_WORDS, study) and consent_text and not has(r"parent|guardian|legally authori[sz]ed", consent_text):
+    if has(MINOR_WORDS, study) and consent_text and not has(GUARDIAN, consent_text):
         issues.append(("Declarations", "Consent for minors", "Concern",
                        "Study appears to involve minors; consent does not mention parents/guardians", "consent_minors"))
     return issues
