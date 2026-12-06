@@ -4,5 +4,5 @@ Excel and Word reports. Change both lines with every update, so you can tell at 
 glance which version a page or a report came from.
 """
 
-VERSION = "2026.12.06-2"
-CHANGES = "Detection engine; advice no longer counts as a consent statement"
+VERSION = "2026.12.06-3"
+CHANGES = "Detection engine; advice no longer counts as consent; warns when an older copy loads"
