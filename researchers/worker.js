@@ -16,7 +16,9 @@ async function start() {
   await pyodide.loadPackage(["lxml", "pyyaml", "typing-extensions"]);   // pypdf comes in the bundle
 
   postMessage({ type: "progress", text: "Loading the checker…" });
-  const response = await fetch(`checker_bundle.zip${BUNDLE_VERSION ? "?v=" + BUNDLE_VERSION : ""}`);
+  // "no-cache": always ask the server whether the bundle changed (cheap when it has not), so an update
+  // shows up on the next visit instead of an older copy being reused from the browser cache
+  const response = await fetch(`checker_bundle.zip${BUNDLE_VERSION ? "?v=" + BUNDLE_VERSION : ""}`, { cache: "no-cache" });
   if (!response.ok) throw new Error(`checker_bundle.zip could not be loaded (${response.status})`);
   pyodide.unpackArchive(await response.arrayBuffer(), "zip", { extractDir: "/checker" });
   pyodide.runPython(`

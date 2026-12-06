@@ -39,6 +39,7 @@ const $ = (id) => document.getElementById(id);
 const SEVERITIES = ["must", "should", "advisory", "off"];
 let LABELS = { must: "Must fix", should: "Should fix", advisory: "Advisory", off: "Off" };
 let RULES = [];
+let VERSION_TEXT = "";
 let REVIEW_MODELS = { single_blind: "Single-blind", double_blind: "Double-blind", open: "Open" };
 let CITATION_STYLES = { auto: "Any (detect from the manuscript)" };
 let baseProfile = null;        // the profile as chosen or loaded, before the visitor's adjustments
@@ -85,6 +86,10 @@ function download(name, data, type) {
 async function onReady() {
   const cat = JSON.parse(await rpc("catalogue"));
   RULES = cat.rules;
+  // Version of the checker that actually loaded (from version.py in the bundle), so it is clear
+  // whether the latest update is running or the browser still has an older copy.
+  VERSION_TEXT = cat.version ? `Checker version ${cat.version}` + (cat.changes ? ` · ${cat.changes}` : "") : "";
+  if (VERSION_TEXT && $("checker-version")) $("checker-version").textContent = VERSION_TEXT;
   LABELS = cat.severity_labels;
   REVIEW_MODELS = cat.review_models || REVIEW_MODELS;
   $("review-model").innerHTML = Object.entries(REVIEW_MODELS)
@@ -103,7 +108,8 @@ async function onReady() {
   await useProfile(select.value);
 
   isReady = true;
-  setStatus("Ready. Choose your journal's profile, then add manuscripts.", "done");
+  setStatus(`Ready${VERSION_TEXT ? ` (${VERSION_TEXT.split(" · ")[0].replace("Checker version", "version")})` : ""}. `
+    + "Choose your journal's profile, then add manuscripts.", "done");
   if (files.length) runCheck();
 }
 

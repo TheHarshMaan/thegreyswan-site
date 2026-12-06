@@ -33,6 +33,7 @@ from step5_anonymisation import check_leftover_markup, check_anonymisation
 from settings import load_settings, list_profiles
 from readers import READABLE
 from rules import Issue, SEVERITY_LABEL, FIXES
+from version import VERSION
 
 # Order the report goes in, section by section; within a section, most serious first
 ORDER = ["Title page", "Cover letter", "Structure", "Integrity", "Anonymisation", "Formatting", "Abstract", "Abbreviations (Abstract)", "Abbreviations (Main text)",
@@ -238,7 +239,8 @@ def write_sheet(ws, filename, issues, profile_name, info=None):
     ws["A3"] = "Profile";    ws["B3"] = profile_name
     ws["A4"] = "Result";     ws["B4"] = result
     ws["A5"] = "Issues";     ws["B5"] = count_text(issues)
-    for r in range(1, 6):
+    ws["A6"] = "Checker";    ws["B6"] = f"Version {VERSION}"
+    for r in range(1, 7):
         ws.cell(r, 1).font = Font(bold=True)
     ws["B4"].fill = FILLS["OK"] if result == "Ready" else FILLS["must"]
     ws["B4"].font = Font(bold=True)
@@ -300,7 +302,7 @@ def build_workbook(results, profile_name="", infos=None):
             for col, v in enumerate(rowdata, start=1):
                 ws.cell(r, col, v)
             ws.cell(r, 2).fill = FILLS["OK"] if rowdata[1] == "Ready" else FILLS["must"]
-        ws.cell(len(summary) + 3, 1, f"Profile: {profile_name}").font = Font(italic=True)
+        ws.cell(len(summary) + 3, 1, f"Profile: {profile_name}    ·    Checker version {VERSION}").font = Font(italic=True)
         ws.column_dimensions["A"].width = 45
         ws.column_dimensions["B"].width = 16
         for col in "CDE":
@@ -322,7 +324,7 @@ def build_word_report(results, profile_name="", infos=None):
     section.page_width, section.page_height = section.page_height, section.page_width
     doc.styles["Normal"].font.size = Pt(10)
     doc.add_heading("Manuscript screening report", 0)
-    doc.add_paragraph(f"Profile: {profile_name}    ·    Date: {date.today():%d %B %Y}    ·    "
+    doc.add_paragraph(f"Profile: {profile_name}    ·    Date: {date.today():%d %B %Y}    ·    Checker version {VERSION}    ·    "
                       "A screening aid: issues are flagged for a person to review.")
     colours = {"must": RGBColor(0xC0, 0x39, 0x2B), "should": RGBColor(0xB7, 0x79, 0x0F),
                "advisory": RGBColor(0x2E, 0x6D, 0xA4)}
