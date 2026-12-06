@@ -108,8 +108,15 @@ async function onReady() {
   await useProfile(select.value);
 
   isReady = true;
-  setStatus(`Ready${VERSION_TEXT ? ` (${VERSION_TEXT.split(" · ")[0].replace("Checker version", "version")})` : ""}. `
-    + "Choose your journal's profile, then add manuscripts.", "done");
+  if (VERSION_TEXT) {
+    setStatus(`Ready (${VERSION_TEXT.split(" · ")[0].replace("Checker version", "version")}). `
+      + "Choose your journal's profile, then add manuscripts.", "done");
+  } else {
+    // The page is new but the checker bundle the browser loaded is an older copy (it has no version.py)
+    setStatus("Ready, but your browser loaded an older copy of the checker. Press Ctrl + F5 to load the latest "
+      + "(or wait a few minutes and reload).", "done");
+    if ($("checker-version")) $("checker-version").textContent = "Older copy of the checker loaded: press Ctrl + F5 to update";
+  }
   if (files.length) runCheck();
 }
 
