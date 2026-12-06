@@ -12,6 +12,7 @@ How to run (in a terminal, from this folder):
 import sys
 import re
 from step1_split_sections import split_into_sections   # reuse your step 1 code
+from detect import find, any_detail, quote
 
 
 def has(pattern, text):
@@ -122,54 +123,17 @@ def study_type(sections):
 
 
 # ---------------------------------------------------------------------------
-# Building blocks
+# Statement detection
 # ---------------------------------------------------------------------------
-# Statements are found by combining small word groups ("a person word near an agreement word")
-# instead of listing whole phrases, so one rule covers many ways of writing the same statement.
-
-def near(pattern_a, pattern_b, sentence, window=10):
-    """True if a match of pattern_a and a match of pattern_b are within `window` words of each other."""
-    def positions(pattern):
-        return [len(sentence[:m.start()].split()) for m in re.finditer(pattern, sentence, re.IGNORECASE)]
-    a, b = positions(pattern_a), positions(pattern_b)
-    return any(abs(i - j) <= window for i in a for j in b)
-
+# Consent is found by the detection engine (detect.py), whose word lists and rules are in
+# detection/statements.yaml: each sentence is tagged, then named detectors such as
+# 'consent_word & (!advice | done)' decide. The other declarations below still use their
+# own patterns, and will move onto the engine one at a time.
 
 def sentences_where(test, text):
     """Return the sentences for which test(sentence) is True."""
     return " ".join(s for s in split_sentences(text) if test(s))
 
-
-CONSENT_WORD = r"\bconsent|\bassent"
-PERSON = (r"\b(?:participants?|patients?|subjects?|respondents?|volunteers?|individuals|parents?|guardians?|"
-          r"caregivers?|next of kin|relatives|legal(?:ly authori[sz]ed)? representatives?|children|women|men|"
-          r"mothers|students|interviewees|donors|families|all)\b")
-AGREE = r"\b(?:agree\w*|agreement|permission|approv\w*|accept\w*|willing\w*)"
-# what the agreement was for: taking part, being interviewed, a form... ("agreed with the statement" is not consent)
-PARTICIPATE = (r"participat|take part|taking part|\benrol|\binterview|be included|inclusion in|on (?:their|his|her) behalf|"
-               r"\bform\b|recorded|to join|the study\b")
-
-
-def is_consent_sentence(s):
-    """'Written informed consent was obtained', but also 'All patients signed an agreement form before
-    taking part' and 'Participants provided oral approval to be interviewed'."""
-    if has(CONSENT_WORD, s):
-        return True
-    return (near(PERSON, AGREE, s) and has(PARTICIPATE, s)
-            and not has(r"\bagree\w*\s+with\b|\bagreement\s+(?:with|between)\b", s)
-            and not has(COMMITTEE, s))
-
-
-WRITTEN = r"\bwritten\b|in writing|\bsigned\b|signature|\bform\b|thumb ?(?:print|impression)"
-VERBAL = r"\bverbal(?:ly)?\b|\boral(?:ly)?\b|audio[- ]?recorded|telephon"
-WAIVED = r"waive|not required|exempt"
-GUARDIAN = (r"parent|guardian|legally authori[sz]ed|legal representative|next of kin|caregiver|"
-            r"on (?:their|his|her) behalf")
-# "Consent was not obtained", "without informed consent", "did not obtain written consent"
-NOT_OBTAINED = (r"\b(?:consent|assent)\w*\s+(?:was|were|had|has|have)\s+not\s+(?:been\s+)?"
-                r"(?:obtained|sought|taken|collected|received|possible)"
-                r"|\b(?:without|no)\s+(?:(?:prior|written|verbal|oral|informed)\s+)*(?:consent|assent)\b"
-                r"|\bdid\s+not\s+(?:obtain|seek|take|collect)\s+(?:\w+\s+){0,2}(?:consent|assent)")
 
 COI_WORDS = (r"conflicts? of interests?|competing (?:financial )?interests?|declare[sd]? no|nothing to (?:disclose|declare)|"
              r"financial or (?:non-financial|personal) (?:interests|relationships)|"
@@ -262,33 +226,43 @@ def check_declarations(sections):
                            "No approval date found in the ethics statement", "ethics_date"))
 
     # --- Consent (only expected for human studies)
-    consent_text = sentences_where(is_consent_sentence, body)
-    if human and not consent_text:
+    hits = find("consent", split_sentences(body))
+    consent_text = " ".join(h.sentence for h in hits)
+
+    def evidence(detail=None):
+        """The sentence behind an issue, quoted in the report so it can be checked at a glance."""
+        chosen = [h for h in hits if detail is None or detail in h.details] or hits
+        return f" — {quote(chosen[0].sentence)}" if chosen else ""
+
+    if human and not hits:
         issues.append(("Declarations", "Consent", "Missing", "No consent statement found", "consent"))
-    elif consent_text:
-        written = has(WRITTEN, consent_text)
-        verbal = has(VERBAL, consent_text)
-        waived = has(WAIVED, consent_text)
-        if has(NOT_OBTAINED, consent_text) and not waived:
+    elif hits:
+        written = any_detail(hits, "written")
+        verbal = any_detail(hits, "verbal")
+        waived = any_detail(hits, "waived")
+        if any_detail(hits, "not_obtained") and not waived:
             issues.append(("Declarations", "Consent", "Concern",
-                           "Consent statement says consent was not obtained, and no waiver is mentioned", "consent"))
+                           "Consent statement says consent was not obtained, and no waiver is mentioned"
+                           + evidence("not_obtained"), "consent"))
         elif waived and (written or verbal):
             issues.append(("Declarations", "Consent", "Concern",
-                           "Consent statement is contradictory (mentions both consent and a waiver)", "consent"))
+                           "Consent statement is contradictory (mentions both consent and a waiver)"
+                           + evidence("waived"), "consent"))
         elif waived and not has(COMMITTEE, consent_text):
             issues.append(("Declarations", "Consent", "Concern",
-                           "Consent waiver does not say who granted it", "consent"))
+                           "Consent waiver does not say who granted it" + evidence("waived"), "consent"))
         elif not (written or verbal or waived):
             issues.append(("Declarations", "Consent mode", "Concern",
-                           "Consent mentioned but not whether written or verbal", "consent_mode"))
+                           "Consent mentioned but not whether written or verbal" + evidence(), "consent_mode"))
         if verbal and not written:
             issues.append(("Declarations", "Verbal consent", "Concern",
-                           "Only verbal consent mentioned", "verbal_consent"))
+                           "Only verbal consent mentioned" + evidence("verbal"), "verbal_consent"))
 
     # --- Minors
-    if has(MINOR_WORDS, study) and consent_text and not has(GUARDIAN, consent_text):
+    if has(MINOR_WORDS, study) and hits and not any_detail(hits, "guardian"):
         issues.append(("Declarations", "Consent for minors", "Concern",
-                       "Study appears to involve minors; consent does not mention parents/guardians", "consent_minors"))
+                       "Study appears to involve minors; consent does not mention parents/guardians"
+                       + evidence(), "consent_minors"))
     return issues
 
 

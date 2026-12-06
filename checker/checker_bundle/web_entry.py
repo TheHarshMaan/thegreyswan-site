@@ -14,6 +14,7 @@ import yaml
 from checker import check_file, build_workbook, build_word_report, verdict, counts
 from settings import list_profiles, load_profile, merge, check_profile
 from rules import RULES, SEVERITY_LABEL, REVIEW_MODELS, CITATION_STYLES, FIXES
+from version import VERSION, CHANGES
 
 UPLOADS = Path("/tmp/uploads")        # where the page puts uploaded files (in the browser's memory)
 REPORT = Path("/tmp/screening_report.xlsx")
@@ -29,6 +30,8 @@ def catalogue():
         "severity_labels": SEVERITY_LABEL,
         "review_models": REVIEW_MODELS,
         "citation_styles": CITATION_STYLES,
+        "version": VERSION,
+        "changes": CHANGES,
     })
 
 
