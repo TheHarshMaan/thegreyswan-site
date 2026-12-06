@@ -1,0 +1,102 @@
+# Grey Swan detection engine: word lists and detectors
+# =====================================================
+# Edit this file to teach the checker new wordings: no Python needed.
+# (Patterns are regular expressions, matched case-insensitively. Keep them in
+# 'single quotes' so backslashes like \b stay as they are.)
+#
+# How it works
+#   1. Every sentence is TAGGED: a tag is on when any of its patterns appears.
+#   2. NEAR tags are on when two tags appear within N words of each other.
+#   3. A STATEMENT is found when any of its DETECTORS is true. A detector is a
+#      formula over tags:  &  (and),  |  (or),  !  (not),  ( )  (grouping).
+#      The ! parts carry most of the weight: they rule out sentences that use
+#      the right words for the wrong reason (advice, opinions, committees...).
+#   4. DETAILS are tags reported for the sentences that were found
+#      (written or verbal consent, a waiver, a guardian...).
+#   Each detector has a name, so the report can say which rule found what.
+
+tags:
+  # --- who and what --------------------------------------------------------
+  consent_word:
+    - '\bconsent'
+    - '\bassent'
+  person:
+    - '\b(?:participants?|patients?|subjects?|respondents?|volunteers?|individuals)\b'
+    - '\b(?:parents?|guardians?|caregivers?|next of kin|relatives|families)\b'
+    - '\blegal(?:ly authori[sz]ed)? representatives?\b'
+    - '\b(?:children|women|men|mothers|students|nurses|interviewees|donors|all)\b'
+  agree:
+    - '\bagree\w*'
+    - '\bagreement\b'
+    - '\bpermission\b'
+    - '\bapprov\w*'
+    - '\baccept\w*'
+    - '\bwilling\w*'
+  # what the agreement was for (agreeing "with a statement" is an opinion, not consent)
+  participate:
+    - 'participat'
+    - 'take part|taking part'
+    - '\benrol'
+    - '\binterview'
+    - 'be included|inclusion in'
+    - 'on (?:their|his|her) behalf'
+    - '\bform\b'
+    - '\brecorded\b'
+    - '\bto join\b'
+    - '\bthe study\b'
+
+  # --- exclusions (used with !) ---------------------------------------------
+  agree_with:
+    - '\bagree\w*\s+with\b'
+    - '\bagreement\s+(?:with|between)\b'
+  committee:
+    - 'ethic(?:s|al) committee|review board|\bIRB\b|\bIEC\b|\bIAEC\b|research ethics|ethics board'
+  # advice or a general remark, not what this study did:
+  # "Researchers should obtain informed consent", "Future studies must seek consent"
+  advice:
+    - '\b(?:should|must|ought to|needs? to|has to|have to)\s+(?:\w+\s+){0,3}(?:obtain|seek|take|get|ensure|be obtained|be sought|be taken)\b'
+    - '\b(?:is|are) (?:essential|important|necessary|crucial|mandatory|required) (?:to|before|for)\b'
+    - '\bfuture (?:studies|research|work)\b'
+    - '\brecommend\w* that\b'
+    - '\bguidelines? (?:require|state|recommend)'
+    - '\bconsent is (?:a|an|the|one)\b'
+
+  # something this study actually did (overrides advice: "As the guidelines require,
+  # written consent was obtained" is a real statement)
+  done:
+    - '\b(?:was|were|had been|has been|have been)\s+(?:\w+\s+){0,3}(?:obtained|taken|sought|collected|given|received|secured|documented|waived)\b'
+    - '\b(?:gave|provided|signed|agreed|consented|assented)\b'
+
+  # --- details ---------------------------------------------------------------
+  written:
+    - '\bwritten\b|in writing'
+    - '\bsigned\b|signature'
+    - '\bform\b'
+    - 'thumb ?(?:print|impression)'
+  verbal:
+    - '\bverbal(?:ly)?\b|\boral(?:ly)?\b'
+    - 'audio[- ]?recorded'
+    - 'telephon'
+  waived:
+    - 'waive'
+    - 'not required'
+    - 'exempt'
+  guardian:
+    - 'parent|guardian'
+    - 'legally authori[sz]ed|legal representative'
+    - 'next of kin|caregiver'
+    - 'on (?:their|his|her) behalf'
+  not_obtained:
+    - '\b(?:consent|assent)\w*\s+(?:was|were|had|has|have)\s+not\s+(?:been\s+)?(?:obtained|sought|taken|collected|received|possible)'
+    - '\b(?:without|no)\s+(?:(?:prior|written|verbal|oral|informed)\s+)*(?:consent|assent)\b'
+    - '\bdid\s+not\s+(?:obtain|seek|take|collect)\s+(?:\w+\s+){0,2}(?:consent|assent)'
+
+near:
+  person_agrees: {a: person, b: agree, words: 10}
+
+statements:
+  consent:
+    detectors:
+      consent_named:          'consent_word & (!advice | done)'
+      agreement_to_take_part: 'person_agrees & participate & !agree_with & !committee & (!advice | done)'
+    details: [written, verbal, waived, guardian, not_obtained]
